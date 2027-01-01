@@ -39,3 +39,11 @@ ci/
 artifacts/
 dist/
 .mcp.json
+
+# Relay build output
+Relay~/**/bin/
+Relay~/**/obj/
+
+# Relay project files live in Relay~ despite the Unity *.csproj ignore above
+!Relay~/UnityMcpRelay/UnityMcpRelay.csproj
+!Relay~/UnityMcpRelay.Tests/UnityMcpRelay.Tests.csproj

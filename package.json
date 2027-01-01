@@ -1,6 +1,6 @@
 {
   "name": "com.beaggifa.unity-mcp",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "displayName": "Unity MCP",
   "description": "In-editor MCP server for Unity. Streamable HTTP and legacy SSE transports, vision captures with MCP image content, community/official-compatible tools, no external bridge process, compatible with Unity 2021.3 through Unity 7 (CoreCLR).",
   "unity": "2021.3",

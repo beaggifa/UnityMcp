@@ -224,7 +224,7 @@ namespace UnityMcp.Editor
 
         public static string PackageVersion
         {
-            get { return "0.1.1"; }
+            get { return "0.2.0"; }
         }
 
         public static void MarkSceneDirty()

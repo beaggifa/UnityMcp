@@ -22,6 +22,7 @@ namespace UnityMcp.Editor
         public string AssetGenEndpoint = string.Empty;
         public string AssetGenModel = string.Empty;
         public string AssetGenApiKey = string.Empty;
+        public string RelayPath = string.Empty;
         public List<string> DisabledTools = new List<string>();
         public List<string> DisabledGroups = new List<string>();
 
@@ -98,6 +99,10 @@ namespace UnityMcp.Editor
             if (Token == null)
             {
                 Token = string.Empty;
+            }
+            if (RelayPath == null)
+            {
+                RelayPath = string.Empty;
             }
             if (DisabledTools == null)
             {

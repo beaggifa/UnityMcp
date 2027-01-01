@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -14,6 +15,10 @@ namespace UnityMcp.Editor
         public const int Qoder = 4;
         public const int VsCode = 5;
         public const int GenericJson = 6;
+        public const int ClaudeDesktopStdio = 7;
+
+        public const string RelayPathPlaceholder = "<path-to-unity-mcp-relay>";
+        public const string ProjectPathPlaceholder = "<project-path>";
 
         public static string[] Names
         {
@@ -27,7 +32,8 @@ namespace UnityMcp.Editor
                     "Claude Code",
                     "Qoder",
                     "VS Code",
-                    McpText.T("clients.genericName")
+                    McpText.T("clients.genericName"),
+                    "Claude Desktop (stdio)"
                 };
             }
         }
@@ -48,6 +54,8 @@ namespace UnityMcp.Editor
                     return "qoder";
                 case VsCode:
                     return "vscode";
+                case ClaudeDesktopStdio:
+                    return "claude-desktop-stdio";
                 default:
                     return "generic";
             }
@@ -79,6 +87,8 @@ namespace UnityMcp.Editor
                     return McpText.T("hint.qoder");
                 case VsCode:
                     return McpText.T("hint.vscode");
+                case ClaudeDesktopStdio:
+                    return McpText.T("hint.claudedesktopstdio");
                 default:
                     return McpText.T("hint.generic");
             }
@@ -95,14 +105,25 @@ namespace UnityMcp.Editor
                     return ".cursor/mcp.json";
                 case VsCode:
                     return ".vscode/mcp.json";
+                case ClaudeDesktopStdio:
+                    return null;
                 default:
                     return ".mcp.json";
             }
         }
 
+        public static bool SupportsProjectWrite(int index)
+        {
+            return !string.IsNullOrEmpty(GetProjectConfigPath(index));
+        }
+
         public static string GetNote(int index, int port, string token)
         {
             string sse = BuildSseEndpoint(port);
+            if (index == ClaudeDesktopStdio)
+            {
+                return McpText.T("note.claudedesktopstdio");
+            }
             if (index == ClaudeCode)
             {
                 string header = string.IsNullOrEmpty(token) ? string.Empty : " --header \"Authorization: Bearer " + token + "\"";
@@ -122,7 +143,43 @@ namespace UnityMcp.Editor
 
         public static string BuildSnippet(int index, int port, string token)
         {
+            return BuildSnippet(index, port, token, null, null);
+        }
+
+        public static string BuildSnippet(int index, int port, string token, string relayPath, string projectPath)
+        {
+            if (index == ClaudeDesktopStdio)
+            {
+                return BuildStdioConfig(port, token, relayPath, projectPath).ToString(Formatting.Indented);
+            }
             return BuildFreshConfig(index, BuildEndpoint(port), BuildAuthHeader(token)).ToString(Formatting.Indented);
+        }
+
+        private static JObject BuildStdioConfig(int port, string token, string relayPath, string projectPath)
+        {
+            string command = string.IsNullOrEmpty(relayPath) || string.IsNullOrWhiteSpace(relayPath)
+                ? RelayPathPlaceholder
+                : relayPath.Trim();
+            string project = string.IsNullOrEmpty(projectPath) || string.IsNullOrWhiteSpace(projectPath)
+                ? ProjectPathPlaceholder
+                : projectPath.Trim();
+            var args = new JArray("--project", project, "--port", port.ToString(CultureInfo.InvariantCulture));
+            if (!string.IsNullOrEmpty(token))
+            {
+                args.Add("--token");
+                args.Add(token);
+            }
+            return new JObject
+            {
+                ["mcpServers"] = new JObject
+                {
+                    ["unity"] = new JObject
+                    {
+                        ["command"] = command,
+                        ["args"] = args
+                    }
+                }
+            };
         }
 
         private static string BuildAuthHeader(string token)
@@ -175,6 +232,10 @@ namespace UnityMcp.Editor
         public static string BuildConfigJson(int index, int port, string token, string existingJson, out bool existingUnityEntry)
         {
             existingUnityEntry = false;
+            if (index == ClaudeDesktopStdio)
+            {
+                return BuildSnippet(index, port, token);
+            }
             string endpoint = BuildEndpoint(port);
             string auth = BuildAuthHeader(token);
             JObject root = ParseConfigObject(existingJson);

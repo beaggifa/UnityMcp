@@ -15,8 +15,73 @@ permissions:
   contents: write
 
 jobs:
+  relay:
+    name: Publish relay (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+          - rid: osx-x64
+            os: macos-15-intel
+          - rid: osx-arm64
+            os: macos-14
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: linux-arm64
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag || github.ref_name }}"
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::Release tag must look like vX.Y.Z (got: $tag)"; exit 1 ;;
+          esac
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish self-contained relay
+        shell: bash
+        run: |
+          set -euo pipefail
+          rid="${{ matrix.rid }}"
+          dotnet publish "Relay~/UnityMcpRelay/UnityMcpRelay.csproj" -c Release -r "$rid" --self-contained \
+            -p:PublishSingleFile=true -p:PublishTrimmed=true -p:InvariantGlobalization=true -p:Version="$VERSION"
+          publish_dir="Relay~/UnityMcpRelay/bin/Release/net8.0/$rid/publish"
+          mkdir -p artifacts
+          if [ "$rid" = "win-x64" ]; then
+            cp "$publish_dir/unity-mcp-relay.exe" "artifacts/UnityMcp-$VERSION-relay-$rid.exe"
+          else
+            chmod +x "$publish_dir/unity-mcp-relay"
+            tar -czf "artifacts/UnityMcp-$VERSION-relay-$rid.tar.gz" -C "$publish_dir" unity-mcp-relay
+          fi
+          ls -la artifacts
+
+      - name: Upload relay artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-${{ matrix.rid }}
+          path: artifacts/*
+          if-no-files-found: error
+
   release:
     runs-on: ubuntu-latest
+    needs: relay
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,6 +104,13 @@ jobs:
           python3 .github/scripts/build_release.py --tag "$tag" --out dist
           ls -la dist
 
+      - name: Download relay artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: relay-*
+          path: relay-assets
+          merge-multiple: true
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -53,7 +125,35 @@ jobs:
             - `UnityMcp-${{ env.VERSION }}-AssetsPlugins.unitypackage`：在 Unity 中通过 `Assets → Import Package → Custom Package...` 导入，得到 `Assets/Plugins/com.beaggifa.unity-mcp/`；该方式需在 `Packages/manifest.json` 中加入 `com.unity.nuget.newtonsoft-json` 依赖。
 
             Unity 的 `.unitypackage` 只能导入到 `Assets/`，因此 `Packages/` 安装方式以 zip 形式提供。两种方式任选其一，不要同时安装。
+
+            ### stdio 中继（仅支持 stdio 的客户端）
+
+            仅支持 stdio 的客户端（如 Claude Desktop）可下载对应平台的中继附件，无需额外安装 .NET 运行时：
+
+            - Windows：`UnityMcp-${{ env.VERSION }}-relay-win-x64.exe`
+            - macOS：`UnityMcp-${{ env.VERSION }}-relay-osx-x64.tar.gz` / `UnityMcp-${{ env.VERSION }}-relay-osx-arm64.tar.gz`
+            - Linux：`UnityMcp-${{ env.VERSION }}-relay-linux-x64.tar.gz` / `UnityMcp-${{ env.VERSION }}-relay-linux-arm64.tar.gz`
+
+            解压后（macOS/Linux 保留可执行权限），在 Unity 的 `Tools → Unity MCP` 设置页填写中继可执行文件路径，复制「客户端 → Claude Desktop (stdio)」片段，或手动配置：
+
+            ```json
+            {
+              "mcpServers": {
+                "unity": {
+                  "command": "<path-to-unity-mcp-relay>",
+                  "args": ["--project", "<project-path>", "--port", "8765", "--token", "<token>"]
+                }
+              }
+            }
+            ```
+
+            中继通过 `--project` 指向的工程读取 `Temp/unity-mcp.json` 自动跟随实际端口；`--port` 为回退端口；开启 Token 校验时附加 `--token`（也可用环境变量 `UNITY_MCP_TOKEN`）。Editor 编译重载期间请求会自动重试；Editor 未启动时 `initialize` / `tools/list` 使用上次成功结果缓存应答，`tools/call` 重试后报错。可用 `--no-cache` 关闭缓存，`--url` 直接指定端点。
           files: |
             dist/UnityMcp-${{ env.VERSION }}-Packages.zip
             dist/UnityMcp-${{ env.VERSION }}-AssetsPlugins.unitypackage
+            relay-assets/UnityMcp-${{ env.VERSION }}-relay-win-x64.exe
+            relay-assets/UnityMcp-${{ env.VERSION }}-relay-osx-x64.tar.gz
+            relay-assets/UnityMcp-${{ env.VERSION }}-relay-osx-arm64.tar.gz
+            relay-assets/UnityMcp-${{ env.VERSION }}-relay-linux-x64.tar.gz
+            relay-assets/UnityMcp-${{ env.VERSION }}-relay-linux-arm64.tar.gz
           fail_on_unmatched_files: true

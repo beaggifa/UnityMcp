@@ -46,6 +46,12 @@ jobs:
               sys.exit(1)
           print("OK package version sync:", package_version)
 
+          csproj = pathlib.Path("Relay~/UnityMcpRelay/UnityMcpRelay.csproj").read_text(encoding="utf-8")
+          if f"<Version>{package_version}</Version>" not in csproj:
+              print(f"::error::Relay csproj <Version> does not match package.json version ({package_version})")
+              sys.exit(1)
+          print("OK relay version sync:", package_version)
+
           missing_meta = []
           for path in pathlib.Path("Editor").rglob("*"):
               if path.is_file() and not path.name.endswith(".meta"):
@@ -83,3 +89,23 @@ jobs:
           version=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
           python3 .github/scripts/build_release.py --tag "v$version" --out dist
           ls -la dist
+
+  relay:
+    name: stdio relay tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test stdio relay
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
+          dotnet test "Relay~/UnityMcpRelay.Tests/UnityMcpRelay.Tests.csproj" -c Release -p:Version="$version" --logger "console;verbosity=normal"
+

@@ -46,6 +46,8 @@ namespace UnityMcp.Editor
         private string _assetGenEndpoint = string.Empty;
         private string _assetGenModel = string.Empty;
         private string _assetGenKey = string.Empty;
+        private string _relayPath = string.Empty;
+        private string _relayMessage = string.Empty;
         private string _headerMessage = string.Empty;
         private string _infoMessage = string.Empty;
         private string _toolSearch = string.Empty;
@@ -85,6 +87,7 @@ namespace UnityMcp.Editor
             {
                 _portInput = host.Settings.Port.ToString();
                 LoadAssetGenDrafts(host);
+                _relayPath = host.Settings.RelayPath ?? string.Empty;
             }
             if (string.IsNullOrEmpty(_portInput))
             {
@@ -567,9 +570,15 @@ namespace UnityMcp.Editor
             try
             {
                 int bound = host.Start(port);
-                _portMessage = bound != port
-                    ? McpText.T("server.port.startedFallback", port, bound)
-                    : McpText.T("server.port.started", bound);
+                if (bound != port)
+                {
+                    _portInput = bound.ToString();
+                    _portMessage = McpText.T("server.port.startedFallback", port, bound);
+                }
+                else
+                {
+                    _portMessage = McpText.T("server.port.started", bound);
+                }
             }
             catch (Exception ex)
             {
@@ -602,9 +611,15 @@ namespace UnityMcp.Editor
             try
             {
                 int bound = host.Restart(port);
-                _portMessage = bound != port
-                    ? McpText.T("server.port.restartedFallback", port, bound)
-                    : McpText.T("server.port.restarted", bound);
+                if (bound != port)
+                {
+                    _portInput = bound.ToString();
+                    _portMessage = McpText.T("server.port.restartedFallback", port, bound);
+                }
+                else
+                {
+                    _portMessage = McpText.T("server.port.restarted", bound);
+                }
             }
             catch (Exception ex)
             {
@@ -838,7 +853,7 @@ namespace UnityMcp.Editor
             {
                 EditorGUILayout.LabelField(McpText.T("clients.notRunningNote", port), EditorStyles.wordWrappedMiniLabel);
             }
-            string snippet = ClientConfigTemplates.BuildSnippet(_clientIndex, port, authToken);
+            string snippet = ClientConfigTemplates.BuildSnippet(_clientIndex, port, authToken, host.Settings.RelayPath, GetProjectRoot());
             EditorGUILayout.SelectableLabel(snippet, EditorStyles.textArea, GUILayout.Height(GetSnippetHeight(snippet)));
             EditorGUILayout.BeginHorizontal();
             string copyLabel = McpText.T("clients.copy");
@@ -848,10 +863,13 @@ namespace UnityMcp.Editor
                 _configMessage = McpText.T("clients.copied");
             }
             string targetRelativePath = ClientConfigTemplates.GetProjectConfigPath(_clientIndex);
-            string writeLabel = McpText.T("clients.write", targetRelativePath);
-            if (GUILayout.Button(writeLabel, GUILayout.Width(ButtonWidth(writeLabel))))
+            if (!string.IsNullOrEmpty(targetRelativePath))
             {
-                WriteProjectConfig(port, authToken, targetRelativePath);
+                string writeLabel = McpText.T("clients.write", targetRelativePath);
+                if (GUILayout.Button(writeLabel, GUILayout.Width(ButtonWidth(writeLabel))))
+                {
+                    WriteProjectConfig(port, authToken, targetRelativePath);
+                }
             }
             EditorGUILayout.EndHorizontal();
             if (!string.IsNullOrEmpty(_configMessage))
@@ -859,6 +877,18 @@ namespace UnityMcp.Editor
                 EditorGUILayout.HelpBox(_configMessage, MessageType.None);
             }
             EditorGUILayout.EndVertical();
+        }
+
+        private static string GetProjectRoot()
+        {
+            try
+            {
+                return Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static float GetSnippetHeight(string snippet)
@@ -1421,6 +1451,27 @@ namespace UnityMcp.Editor
             if (!string.IsNullOrEmpty(_assetGenMessage))
             {
                 EditorGUILayout.HelpBox(_assetGenMessage, MessageType.None);
+            }
+            EditorGUILayout.EndVertical();
+
+            EditorGUILayout.Space(6f);
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            EditorGUILayout.LabelField(McpText.T("settings.relay.title"), EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(McpText.T("settings.relay.desc"), EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.Space(2f);
+            _relayPath = EditorGUILayout.TextField(McpText.T("settings.relay.path"), _relayPath ?? string.Empty);
+            EditorGUILayout.BeginHorizontal();
+            string saveRelayLabel = McpText.T("settings.save");
+            if (GUILayout.Button(saveRelayLabel, GUILayout.Width(ButtonWidth(saveRelayLabel))))
+            {
+                host.Settings.RelayPath = (_relayPath ?? string.Empty).Trim();
+                host.SaveSettings();
+                _relayMessage = McpText.T("settings.relay.saved");
+            }
+            EditorGUILayout.EndHorizontal();
+            if (!string.IsNullOrEmpty(_relayMessage))
+            {
+                EditorGUILayout.HelpBox(_relayMessage, MessageType.None);
             }
             EditorGUILayout.EndVertical();
 

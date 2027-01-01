@@ -65,6 +65,11 @@ namespace UnityMcp.Editor
             get { return "UnityMcp." + McpServerSettings.ProjectKey + ".UserStopped"; }
         }
 
+        public static string SessionsSessionKey
+        {
+            get { return "UnityMcp." + McpServerSettings.ProjectKey + ".Sessions"; }
+        }
+
         public McpHostState State
         {
             get { return (McpHostState)Volatile.Read(ref _state); }
@@ -189,6 +194,18 @@ namespace UnityMcp.Editor
             {
                 try
                 {
+                    int restoredSessions = RestorePersistedSessions(host);
+                    if (restoredSessions > 0)
+                    {
+                        McpLog.Info("sessions", "Restored " + restoredSessions + " session(s) after reload");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    McpLog.Warn("sessions", "Session restore after reload failed: " + ex.Message);
+                }
+                try
+                {
                     int restored = host.Start(resumePort);
                     McpLog.Info("server", "Restored after reload on port " + restored);
                     return;
@@ -280,6 +297,12 @@ namespace UnityMcp.Editor
                 try
                 {
                     int bound = server.Start(preferred);
+                    if (preferred != 0 && bound != preferred)
+                    {
+                        Settings.Port = bound;
+                        Settings.Save();
+                        McpLog.Info("server", "Preferred port " + preferred + " was busy; using and saving port " + bound);
+                    }
                     StartedUtc = DateTime.UtcNow;
                     LastError = null;
                     Volatile.Write(ref _state, (int)McpHostState.Running);
@@ -355,6 +378,10 @@ namespace UnityMcp.Editor
                         {
                         }
                     }
+                    if (reason != McpStopReason.Reload)
+                    {
+                        ErasePersistedSessions();
+                    }
                     DeleteDiscovery();
                     ShutdownCts = null;
                     _shutdownToken = CancellationToken.None;
@@ -373,6 +400,20 @@ namespace UnityMcp.Editor
                     catch
                     {
                     }
+                }
+                try
+                {
+                    if (reason == McpStopReason.Reload)
+                    {
+                        PersistSessionsForReload();
+                    }
+                    else
+                    {
+                        ErasePersistedSessions();
+                    }
+                }
+                catch
+                {
                 }
                 try
                 {
@@ -515,6 +556,54 @@ namespace UnityMcp.Editor
             try
             {
                 McpCompileTracker.ResetLiveCompiling();
+            }
+            catch
+            {
+            }
+        }
+
+        private void PersistSessionsForReload()
+        {
+            try
+            {
+                string state = Sessions != null ? Sessions.ExportState() : null;
+                if (string.IsNullOrEmpty(state))
+                {
+                    SessionState.EraseString(SessionsSessionKey);
+                    return;
+                }
+                SessionState.SetString(SessionsSessionKey, state);
+            }
+            catch (Exception ex)
+            {
+                McpLog.Warn("sessions", "Could not persist sessions before reload: " + ex.Message);
+            }
+        }
+
+        private static int RestorePersistedSessions(McpServerHost host)
+        {
+            string json;
+            try
+            {
+                json = SessionState.GetString(SessionsSessionKey, string.Empty);
+                SessionState.EraseString(SessionsSessionKey);
+            }
+            catch
+            {
+                return 0;
+            }
+            if (string.IsNullOrEmpty(json) || host == null || host.Sessions == null)
+            {
+                return 0;
+            }
+            return host.Sessions.RestoreState(json, DateTime.UtcNow);
+        }
+
+        private static void ErasePersistedSessions()
+        {
+            try
+            {
+                SessionState.EraseString(SessionsSessionKey);
             }
             catch
             {

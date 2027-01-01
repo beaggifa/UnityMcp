@@ -19,9 +19,9 @@ namespace UnityMcp.Editor.Tests
         [Test]
         public void ClientConfigTemplates_CoverAllClients()
         {
-            Assert.AreEqual(7, ClientConfigTemplates.Names.Length);
-            string[] keys = { "trae", "workbuddy", "cursor", "claude-code", "qoder", "vscode", "generic" };
-            string[] configPaths = { ".trae/mcp.json", ".mcp.json", ".cursor/mcp.json", ".mcp.json", ".mcp.json", ".vscode/mcp.json", ".mcp.json" };
+            Assert.AreEqual(8, ClientConfigTemplates.Names.Length);
+            string[] keys = { "trae", "workbuddy", "cursor", "claude-code", "qoder", "vscode", "generic", "claude-desktop-stdio" };
+            string[] configPaths = { ".trae/mcp.json", ".mcp.json", ".cursor/mcp.json", ".mcp.json", ".mcp.json", ".vscode/mcp.json", ".mcp.json", null };
             const int port = 9876;
             const string token = "secret-token-value";
             string endpoint = "http://127.0.0.1:" + port + "/mcp";
@@ -32,8 +32,26 @@ namespace UnityMcp.Editor.Tests
                 Assert.IsFalse(string.IsNullOrEmpty(ClientConfigTemplates.Names[i]));
                 Assert.AreEqual(keys[i], ClientConfigTemplates.GetPlatformKey(i));
                 Assert.AreEqual(configPaths[i], ClientConfigTemplates.GetProjectConfigPath(i));
+                Assert.AreEqual(configPaths[i] != null, ClientConfigTemplates.SupportsProjectWrite(i));
                 Assert.IsFalse(string.IsNullOrEmpty(ClientConfigTemplates.GetFileHint(i)));
                 string note = ClientConfigTemplates.GetNote(i, port, token);
+                if (i == ClientConfigTemplates.ClaudeDesktopStdio)
+                {
+                    StringAssert.Contains("--project", note);
+                    StringAssert.Contains("--port", note);
+                    StringAssert.Contains("--token", note);
+                    string stdioSnippet = ClientConfigTemplates.BuildSnippet(i, port, token);
+                    JObject stdio = JObject.Parse(stdioSnippet);
+                    Assert.IsNull(stdio["servers"]);
+                    JObject stdioServer = (JObject)stdio["mcpServers"]["unity"];
+                    Assert.AreEqual(ClientConfigTemplates.RelayPathPlaceholder, stdioServer.Value<string>("command"));
+                    CollectionAssert.AreEqual(
+                        new[] { "--project", ClientConfigTemplates.ProjectPathPlaceholder, "--port", "9876", "--token", token },
+                        ((JArray)stdioServer["args"]).Select(t => t.Value<string>()).ToArray());
+                    Assert.IsNull(stdioServer["url"]);
+                    Assert.IsNull(stdioServer["headers"]);
+                    continue;
+                }
                 StringAssert.Contains(sse, note);
                 if (i == ClientConfigTemplates.ClaudeCode)
                 {
@@ -85,6 +103,21 @@ namespace UnityMcp.Editor.Tests
                 string rootKey = i == ClientConfigTemplates.VsCode ? "servers" : "mcpServers";
                 string existing = "{\"" + rootKey + "\":{\"other\":{\"url\":\"http://127.0.0.1:9999/mcp\"}}}";
                 string snippet = ClientConfigTemplates.BuildSnippet(i, port, null);
+                if (i == ClientConfigTemplates.ClaudeDesktopStdio)
+                {
+                    JObject stdio = JObject.Parse(snippet);
+                    JObject stdioServer = (JObject)stdio["mcpServers"]["unity"];
+                    Assert.AreEqual(ClientConfigTemplates.RelayPathPlaceholder, stdioServer.Value<string>("command"));
+                    CollectionAssert.AreEqual(
+                        new[] { "--project", ClientConfigTemplates.ProjectPathPlaceholder, "--port", "9876" },
+                        ((JArray)stdioServer["args"]).Select(t => t.Value<string>()).ToArray());
+                    Assert.IsFalse(snippet.Contains("--token"));
+                    Assert.IsFalse(snippet.Contains("Authorization"));
+                    bool stdioHadUnity;
+                    Assert.AreEqual(snippet, ClientConfigTemplates.BuildConfigJson(i, port, null, existing, out stdioHadUnity));
+                    Assert.IsFalse(stdioHadUnity);
+                    continue;
+                }
                 JObject parsed = JObject.Parse(snippet);
                 JObject server = (JObject)parsed[rootKey]["unity"];
                 Assert.AreEqual(ClientConfigTemplates.BuildEndpoint(port), server.Value<string>("url"));
@@ -104,6 +137,23 @@ namespace UnityMcp.Editor.Tests
                 Assert.IsTrue(merged[rootKey]["other"] != null);
                 Assert.IsNull(merged[rootKey]["unity"]["headers"]);
             }
+        }
+
+        [Test]
+        public void ClientConfigTemplates_BuildsStdioSnippetWithConfiguredRelayPath()
+        {
+            JObject parsed = JObject.Parse(ClientConfigTemplates.BuildSnippet(
+                ClientConfigTemplates.ClaudeDesktopStdio, 8765, "tok", " C:\\tools\\unity-mcp-relay.exe ", "D:\\My Project"));
+            JObject server = (JObject)parsed["mcpServers"]["unity"];
+            Assert.AreEqual("C:\\tools\\unity-mcp-relay.exe", server.Value<string>("command"));
+            CollectionAssert.AreEqual(
+                new[] { "--project", "D:\\My Project", "--port", "8765", "--token", "tok" },
+                ((JArray)server["args"]).Select(t => t.Value<string>()).ToArray());
+
+            JObject blank = JObject.Parse(ClientConfigTemplates.BuildSnippet(
+                ClientConfigTemplates.ClaudeDesktopStdio, 8765, null, "   ", string.Empty));
+            Assert.AreEqual(ClientConfigTemplates.RelayPathPlaceholder, blank["mcpServers"]["unity"].Value<string>("command"));
+            Assert.AreEqual(ClientConfigTemplates.ProjectPathPlaceholder, blank["mcpServers"]["unity"]["args"][1].Value<string>());
         }
 
         [Test]
@@ -322,16 +372,17 @@ namespace UnityMcp.Editor.Tests
             Assert.IsTrue(Regex.IsMatch(token1, "^[0-9a-f]{32}$"));
             Assert.AreNotEqual(token1, token2);
 
-            var normalize = new McpServerSettings { Port = 80, DisabledTools = null, DisabledGroups = null };
+            var normalize = new McpServerSettings { Port = 80, DisabledTools = null, DisabledGroups = null, RelayPath = null };
             normalize.Normalize();
             Assert.AreEqual(8765, normalize.Port);
             Assert.IsNotNull(normalize.DisabledTools);
             Assert.IsNotNull(normalize.DisabledGroups);
+            Assert.AreEqual(string.Empty, normalize.RelayPath);
             normalize.Port = 70000;
             normalize.Normalize();
             Assert.AreEqual(8765, normalize.Port);
 
-            Assert.AreEqual("0.1.1", McpCompat.PackageVersion);
+            Assert.AreEqual("0.2.0", McpCompat.PackageVersion);
             Assert.AreEqual(Application.unityVersion, McpCompat.UnityVersion);
             Assert.IsFalse(string.IsNullOrEmpty(McpCompat.RuntimeDescription));
             Assert.AreEqual(McpCompat.IsCoreClr ? "CoreCLR" : "Mono", McpCompat.RuntimeKind);
