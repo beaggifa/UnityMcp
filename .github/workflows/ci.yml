@@ -1,0 +1,85 @@
+name: UnityMcp CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate package JSON files
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+
+          files = [
+              "package.json",
+              "Editor/UnityMcp.Editor.asmdef",
+              "Editor/Testing/UnityMcp.Editor.Testing.asmdef",
+              "Tests/Editor/UnityMcp.Editor.Tests.asmdef",
+              "Tests~/UnityProject/Packages/manifest.json",
+          ]
+          for name in files:
+              path = pathlib.Path(name)
+              json.loads(path.read_text(encoding="utf-8"))
+              print("OK", name)
+
+          package_version = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8"))["version"]
+          compat = pathlib.Path("Editor/Compat/McpCompat.cs").read_text(encoding="utf-8")
+          match = re.search(r'PackageVersion\s*\{\s*get\s*\{\s*return\s*"([^"]+)"', compat)
+          if not match or match.group(1) != package_version:
+              actual = match.group(1) if match else "<missing>"
+              print(f"::error::McpCompat.PackageVersion ({actual}) does not match package.json version ({package_version})")
+              sys.exit(1)
+          print("OK package version sync:", package_version)
+
+          missing_meta = []
+          for path in pathlib.Path("Editor").rglob("*"):
+              if path.is_file() and not path.name.endswith(".meta"):
+                  if not path.with_name(path.name + ".meta").is_file():
+                      missing_meta.append(str(path))
+          if missing_meta:
+              print("::error::Editor files without .meta (needed for Assets/Plugins install):")
+              for item in missing_meta:
+                  print("  " + item)
+              sys.exit(1)
+          print("OK Editor .meta files complete")
+          PY
+
+      - name: Reject Unity 7 / CoreCLR incompatible APIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          if grep -rnE --include='*.cs' '\b(Environment\.Exit|Thread\.Abort|System\.Web)\b' Editor; then
+            echo "::error::Forbidden API found in Editor/ (Environment.Exit / Thread.Abort / System.Web)"
+            status=1
+          fi
+          # AppDomain is allowed only in the centralized Compat shim, and only in its
+          # pre-6.7 legacy branch. New code must call McpCompat.GetLoadedAssemblies().
+          if grep -rnE --include='*.cs' '\bAppDomain\b' Editor | grep -v '^Editor/Compat/McpCompat.cs:'; then
+            echo "::error::AppDomain is only allowed in Editor/Compat/McpCompat.cs"
+            status=1
+          fi
+          exit "$status"
+
+      - name: Build release packages (dry run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
+          python3 .github/scripts/build_release.py --tag "v$version" --out dist
+          ls -la dist

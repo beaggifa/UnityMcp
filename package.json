@@ -1,0 +1,26 @@
+{
+  "name": "com.beaggifa.unity-mcp",
+  "version": "0.1.1",
+  "displayName": "Unity MCP",
+  "description": "In-editor MCP server for Unity. Streamable HTTP and legacy SSE transports, vision captures with MCP image content, community/official-compatible tools, no external bridge process, compatible with Unity 2021.3 through Unity 7 (CoreCLR).",
+  "unity": "2021.3",
+  "keywords": [
+    "mcp",
+    "ai",
+    "editor",
+    "automation",
+    "model-context-protocol"
+  ],
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/beaggifa/UnityMcp.git"
+  },
+  "author": {
+    "name": "beaggifa",
+    "email": "beaggifa@163.com",
+    "url": "https://github.com/beaggifa"
+  }
+}
